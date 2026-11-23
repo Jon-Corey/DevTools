@@ -269,11 +269,7 @@ const compressionConfigs = {
             { colors: 8, ditherMethod: DitherMethod.FloydSteinberg }
         ],
         applyPreset: (candidate, preset) => {
-            const quantize = new QuantizeSettings();
-            quantize.colors = preset.colors;
-            quantize.colorSpace = ColorSpace.sRGB;
-            quantize.ditherMethod = preset.ditherMethod;
-            candidate.quantize(quantize);
+            quantizeImage(candidate, preset);
 
             candidate.settings.setDefine('png:compression-level', 6);
             candidate.settings.setDefine('png:compression-filter', 5);
@@ -365,11 +361,7 @@ const compressionConfigs = {
             { colors: 16, ditherMethod: DitherMethod.FloydSteinberg }
         ],
         applyPreset: (candidate, preset) => {
-            const quantize = new QuantizeSettings();
-            quantize.colors = preset.colors;
-            quantize.colorSpace = ColorSpace.sRGB;
-            quantize.ditherMethod = preset.ditherMethod;
-            candidate.quantize(quantize);
+            quantizeImage(candidate, preset);
 
             candidate.settings.setDefine('bmp:format', 'bmp3');
         }
@@ -436,14 +428,46 @@ const compressionConfigs = {
             { colors: 8, ditherMethod: DitherMethod.FloydSteinberg }
         ],
         applyPreset: (candidate, preset) => {
-            const quantize = new QuantizeSettings();
-            quantize.colors = preset.colors;
-            quantize.colorSpace = ColorSpace.sRGB;
-            quantize.ditherMethod = preset.ditherMethod;
-            candidate.quantize(quantize);
+            candidate.forEach((frame) => quantizeImage(frame, preset));
         }
     }
 };
+
+/**
+ * Reduces an image's colors, working around ImageMagick corrupting grayscale images that have an alpha channel when quantized.
+ * Opaque images have their unused alpha channel removed first. Grayscale images with real transparency are left unquantized.
+ * @param {IMagickImage} image The image to quantize in place.
+ * @param {Object} preset The compression preset.
+ * @param {number} preset.colors The maximum number of colors.
+ * @param {DitherMethod} preset.ditherMethod The dither method to use.
+ */
+function quantizeImage(image, preset) {
+    if (image.hasAlpha) {
+        if (image.isOpaque) {
+            image.alpha(AlphaAction.Off);
+        } else if (isGrayscale(image)) {
+            return;
+        }
+    }
+
+    const quantize = new QuantizeSettings();
+    quantize.colors = preset.colors;
+    quantize.colorSpace = ColorSpace.sRGB;
+    quantize.ditherMethod = preset.ditherMethod;
+    image.quantize(quantize);
+}
+
+function isGrayscale(image) {
+    return image.getPixels((pixels) => {
+        const rgb = pixels.toByteArray(0, 0, image.width, image.height, 'RGB');
+        for (let i = 0; i < rgb.length; i += 3) {
+            if (rgb[i] !== rgb[i + 1] || rgb[i] !== rgb[i + 2]) {
+                return false;
+            }
+        }
+        return true;
+    });
+}
 
 /**
  * A helper function that runs a compression process on an image file using ImageMagick, trying different presets and selecting the best candidate based on structural error and output size.
