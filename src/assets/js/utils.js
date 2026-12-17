@@ -15,6 +15,21 @@ import a11y from '/assets/js/vendor/colordx/a11y.js';
 extend([lab, lch, cmyk, hsv, hwb, p3, rec2020, a98rgb, prophoto, names, a11y]);
 
 /**
+ * How long to wait (in milliseconds) before making an announcement. If another announcement is made during this time, it replaces the pending one.
+ */
+const announcementDelay = 500;
+
+/**
+ * How long (in milliseconds) an announcement stays on the page before being cleared.
+ */
+const announcementLifetime = 30000;
+
+/**
+ * The active timer for each announcement box. Either waiting to make an announcement or waiting to clear one.
+ */
+const announcementTimers = new Map();
+
+/**
  * List of image formats that can be shown natively by the browser. Used to determine whether to show a preview or just an icon for uploaded files.
  */
 export const previewableImageFormats = ['png', 'jpeg', 'jpg', 'gif', 'webp', 'svg', 'bmp'];
@@ -74,6 +89,37 @@ export function createIconElement(iconClass, additionalClasses = '') {
     i.className = `ti ${iconClass} ${additionalClasses}`.trim();
     i.ariaHidden = 'true';
     return i;
+}
+
+/**
+ * Announces text to screen reader users. Meant for communicating things that are otherwise only communicated visually.
+ * The latest message wins, so if this is called multiple times in quick succession, only the last message is announced (polite and assertive messages are tracked separately).
+ * @param {string} text The text to announce.
+ * @param {boolean} assertive Whether to interrupt what the screen reader is currently saying (true) or wait until it is finished (false). Default is false. Only use true for urgent messages, such as errors.
+ */
+export function announce(text, assertive = false) {
+    const boxId = assertive ? 'assertive-announcements' : 'polite-announcements';
+    const box = document.getElementById(boxId);
+
+    if (!box) {
+        console.warn(`Announcement failed: Could not find #${boxId}.`, text);
+        return;
+    }
+    if (!text) {
+        console.warn('Announcement failed: No text was provided.');
+        return;
+    }
+
+    // Clear the previous message right away so that announcing the same text again still counts as a change
+    clearTimeout(announcementTimers.get(boxId));
+    box.textContent = '';
+
+    announcementTimers.set(boxId, setTimeout(() => {
+        box.textContent = text;
+
+        // Clean up the message so that users don't come across an outdated one when navigating the page
+        announcementTimers.set(boxId, setTimeout(() => box.textContent = '', announcementLifetime));
+    }, announcementDelay));
 }
 
 /**
